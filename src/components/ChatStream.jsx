@@ -1,90 +1,116 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
-import { Send, Bot, Award, Lightbulb } from 'lucide-react';
-
-function TypewriterText({ text, speed = 8, onDone }) {
-  const [displayed, setDisplayed] = useState('');
-  const [done, setDone] = useState(false);
-  const iRef = useRef(0);
-
-  useEffect(() => {
-    setDisplayed('');
-    setDone(false);
-    iRef.current = 0;
-    const iv = setInterval(() => {
-      if (iRef.current >= text.length) {
-        clearInterval(iv);
-        setDone(true);
-        onDone?.();
-        return;
-      }
-      const chunk = text.slice(iRef.current, iRef.current + speed);
-      setDisplayed(prev => prev + chunk);
-      iRef.current += speed;
-    }, 16);
-    return () => clearInterval(iv);
-  }, [text, onDone, speed]);
-
-  return (
-    <span>
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{displayed}</ReactMarkdown>
-      {!done && <span className="typing-cursor" />}
-    </span>
-  );
-}
+import { Send, Bot, Award, Lightbulb, Copy, Check, CheckCircle2 } from 'lucide-react';
 
 const MD_COMPONENTS = {
-  p: ({ children }) => <p style={{ marginBottom: 10 }}>{children}</p>,
-  strong: ({ children }) => <strong style={{ color: 'var(--text-1)', fontWeight: 600 }}>{children}</strong>,
-  em: ({ children }) => <em style={{ color: 'var(--text-3)', fontStyle: 'italic' }}>{children}</em>,
-  code: ({ children }) => (
-    <code style={{
-      background: 'var(--bg-elevated)', padding: '2px 7px', borderRadius: 6,
-      fontFamily: 'var(--font-mono)', fontSize: 13, color: 'var(--text-2)',
-    }}>{children}</code>
-  ),
-  ul: ({ children }) => <ul style={{ paddingLeft: 20, marginBottom: 8 }}>{children}</ul>,
-  ol: ({ children }) => <ol style={{ paddingLeft: 20, marginBottom: 8 }}>{children}</ol>,
-  li: ({ children }) => <li style={{ marginBottom: 4, fontSize: 15 }}>{children}</li>,
+  p: ({ children }) => <p className="md-p">{children}</p>,
+  strong: ({ children }) => <strong className="md-strong">{children}</strong>,
+  em: ({ children }) => <em className="md-em">{children}</em>,
+  pre: ({ children }) => <pre className="md-pre">{children}</pre>,
+  code: ({ className, children }) =>
+    className ? (
+      <code className={className}>{children}</code>
+    ) : (
+      <code className="md-code-inline">{children}</code>
+    ),
+  ul: ({ children }) => <ul className="md-list">{children}</ul>,
+  ol: ({ children }) => <ol className="md-list">{children}</ol>,
+  blockquote: ({ children }) => <blockquote className="md-blockquote">{children}</blockquote>,
 };
+
+function TypewriterText({ text, speed = 10, onDone }) {
+  const [displayed, setDisplayed] = useState('');
+  const [done, setDone] = useState(false);
+  const onDoneRef = useRef(onDone);
+
+  useEffect(() => {
+    onDoneRef.current = onDone;
+  }, [onDone]);
+
+  useEffect(() => {
+    let idx = 0;
+    setDisplayed('');
+    setDone(false);
+
+    const iv = setInterval(() => {
+      idx += speed;
+      if (idx >= text.length) {
+        setDisplayed(text);
+        setDone(true);
+        clearInterval(iv);
+        onDoneRef.current?.();
+        return;
+      }
+      setDisplayed(text.slice(0, idx));
+    }, 16);
+
+    return () => clearInterval(iv);
+  }, [text, speed]);
+
+  return (
+    <div>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>
+        {displayed}
+      </ReactMarkdown>
+      {!done && <span className="typing-cursor" />}
+    </div>
+  );
+}
 
 function getTopicHints(topic) {
   if (!topic) return [];
   if (topic.objectives?.length) {
-    return topic.objectives.slice(0, 3).map(o =>
-      o.length > 72 ? `${o.slice(0, 69)}…` : o
+    return topic.objectives.slice(0, 3).map((o) =>
+      o.length > 64 ? `${o.slice(0, 61)}…` : o
     );
   }
   const title = (topic.title || '').toLowerCase();
-
   if (title.includes('embedding')) {
-    return ['vector dimensions & similarity metrics', 'chunking strategy impact', 'semantic meaning encoding'];
+    return ['vector dimensions & cosine similarity', 'chunking strategy impact', 'semantic encoding tradeoffs'];
   }
   if (title.includes('vector') && title.includes('database')) {
-    return ['indexing strategies (IVF, HNSW)', 'metadata filtering vs similarity', 'scaling challenges'];
+    return ['indexing (HNSW vs IVF)', 'metadata pre-filtering', 'scaling & latency'];
   }
   if (title.includes('retrieval') || title.includes('matching')) {
-    return ['hybrid search approaches', 're-ranking quality', 'query routing strategies'];
+    return ['hybrid BM25 + dense search', 'cross-encoder reranking', 'query routing'];
   }
   if (title.includes('prompt')) {
-    return ['few-shot vs zero-shot', 'output format control', 'hallucination handling'];
+    return ['few-shot vs zero-shot', 'structured output control', 'hallucination mitigation'];
   }
   if (title.includes('agent') || title.includes('orchestration')) {
-    return ['task decomposition', 'agent communication', 'error recovery patterns'];
+    return ['task decomposition', 'inter-agent handoffs', 'retry & error recovery'];
   }
   if (title.includes('docker') || title.includes('kubernetes') || title.includes('deploy')) {
-    return ['health checks & probes', 'resource limits', 'CI/CD & rollback'];
+    return ['liveness & readiness probes', 'resource limits', 'CI/CD & rollback'];
   }
   if (title.includes('mcp') || title.includes('protocol')) {
-    return ['standardized tool interfaces', 'cross-client reusability', 'protocol benefits'];
+    return ['standardized tool schemas', 'cross-client reusability', 'security boundaries'];
   }
-  return ['implementation approach', 'tradeoffs considered', 'tools & patterns used'];
+  return ['concrete implementation steps', 'tradeoffs considered', 'failure modes & fixes'];
 }
 
-export default function ChatStream({ messages, onSendMessage, isLoading, candidate, isComplete, onShowFeedback, currentTopic }) {
+function formatTime(ts) {
+  if (!ts) return '';
+  try {
+    return new Date(ts).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  } catch {
+    return '';
+  }
+}
+
+export default function ChatStream({
+  messages,
+  onSendMessage,
+  isLoading,
+  candidate,
+  isComplete,
+  onShowFeedback,
+  currentTopic,
+}) {
   const [input, setInput] = useState('');
   const [lastAnimated, setLastAnimated] = useState(-1);
+  const [copiedIdx, setCopiedIdx] = useState(-1);
   const endRef = useRef(null);
   const inputRef = useRef(null);
 
@@ -92,8 +118,23 @@ export default function ChatStream({ messages, onSendMessage, isLoading, candida
     endRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, []);
 
-  useEffect(() => { scrollToBottom(); }, [messages, isLoading, scrollToBottom]);
-  useEffect(() => { if (!isLoading && !isComplete) inputRef.current?.focus(); }, [isLoading, isComplete]);
+  useEffect(() => {
+    scrollToBottom();
+  }, [messages, isLoading, scrollToBottom]);
+
+  useEffect(() => {
+    if (!isLoading && !isComplete) {
+      inputRef.current?.focus();
+    }
+  }, [isLoading, isComplete]);
+
+  // Auto-resize composer textarea
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 150)}px`;
+  }, [input]);
 
   const handleSubmit = (e) => {
     e?.preventDefault();
@@ -104,135 +145,242 @@ export default function ChatStream({ messages, onSendMessage, isLoading, candida
   };
 
   const handleKeyDown = (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(); }
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      handleSubmit();
+    }
   };
 
-  const initials = candidate?.member?.name?.split(' ').map(n => n[0]).join('') || 'U';
+  const handleHintClick = (hint) => {
+    const clean = hint.replace(/…$/, '');
+    setInput((prev) => {
+      const prefix = prev.trim() ? `${prev.trim()} ` : '';
+      return `${prefix}Regarding ${clean.toLowerCase()}: `;
+    });
+    inputRef.current?.focus();
+  };
+
+  const handleCopyMessage = async (text, idx) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx(-1), 1600);
+    } catch {
+      /* noop */
+    }
+  };
+
+  const initials =
+    candidate?.member?.name
+      ?.split(' ')
+      .map((n) => n[0])
+      .join('')
+      .slice(0, 2) || 'U';
   const hints = getTopicHints(currentTopic);
+  const wordCount = input.trim() ? input.trim().split(/\s+/).length : 0;
+  const depthClass = wordCount >= 35 ? 'good' : wordCount >= 12 ? 'mid' : '';
+  const depthLabel =
+    wordCount >= 35 ? 'Good depth' : wordCount >= 12 ? 'Add specifics' : wordCount > 0 ? 'Too brief' : '';
+  const aiCount = messages.filter((m) => m.role === 'assistant').length;
 
   return (
     <main className="chat-panel">
       <div className="chat-topbar">
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <span className={`status-dot ${isLoading ? 'loading' : 'online'}`} />
-          <span style={{ fontSize: 14, fontWeight: 400, color: 'var(--text-2)' }}>
-            {isLoading ? 'Reviewing response…' : isComplete ? 'Interview Complete' : currentTopic ? `Reviewing Day ${currentTopic.day}` : 'Live Interview'}
+        <div className="chat-topbar-status">
+          <span className={`status-dot ${isLoading ? 'loading' : isComplete ? 'online' : 'online'}`} />
+          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            {isLoading ? (
+              'Evaluating response & selecting next move…'
+            ) : isComplete ? (
+              <strong>Interview complete — report ready</strong>
+            ) : currentTopic ? (
+              <>
+                Testing <strong>Day {currentTopic.day}</strong> · {currentTopic.title}
+              </>
+            ) : (
+              'Live Interview'
+            )}
           </span>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+
+        <div className="chat-topbar-right">
           {isComplete && (
-            <button className="btn-primary" onClick={onShowFeedback} style={{ fontSize: 14, padding: '8px 18px' }}>
-              <Award size={14} /> View Report
+            <button className="btn-primary" onClick={onShowFeedback} style={{ padding: '6px 14px', fontSize: 12.5 }}>
+              <Award size={13} /> View Report
             </button>
           )}
-          <span className="mono" style={{ color: 'var(--text-3)' }}>
-            {messages.filter(m => m.role === 'assistant').length} Q
+          <span className="chip chip-muted mono" style={{ padding: '3px 9px', fontSize: 11 }}>
+            {aiCount} {aiCount === 1 ? 'turn' : 'turns'}
           </span>
         </div>
       </div>
 
       <div className="chat-messages">
-        {messages.length === 0 && (
-          <div style={{
-            margin: 'auto', textAlign: 'center', display: 'flex', flexDirection: 'column',
-            alignItems: 'center', gap: 12, opacity: 0.4,
-          }}>
-            <div className="avatar-ai" style={{ width: 52, height: 52 }}>
-              <Bot size={22} />
+        <div className="chat-messages-inner">
+          {messages.length === 0 && !isLoading && (
+            <div className="chat-empty">
+              <div className="avatar-ai" style={{ width: 52, height: 52 }}>
+                <Bot size={24} />
+              </div>
+              <p style={{ fontWeight: 700, fontSize: 16, color: 'var(--text-1)' }}>
+                Preparing Interview Session
+              </p>
+              <p style={{ fontSize: 13.5, color: 'var(--text-3)' }}>
+                Analyzing {candidate?.member?.name}’s cohort history…
+              </p>
             </div>
-            <p style={{ fontWeight: 600, fontSize: 17, color: 'var(--text-1)' }}>Interview Ready</p>
-            <p style={{ fontSize: 14, color: 'var(--text-3)' }}>Preparing evaluation session…</p>
-          </div>
-        )}
+          )}
 
-        {messages.map((msg, i) => {
-          const isAI = msg.role === 'assistant';
-          const isLatestAI = isAI && i === messages.length - 1 && i > lastAnimated;
+          {messages.map((msg, i) => {
+            const isAI = msg.role === 'assistant';
+            const isLatestAI = isAI && i === messages.length - 1 && i > lastAnimated;
 
-          return (
-            <div
-              key={i}
-              className="animate-fade-up"
-              style={{
-                display: 'flex', gap: 12, maxWidth: '72%',
-                alignSelf: isAI ? 'flex-start' : 'flex-end',
-                flexDirection: isAI ? 'row' : 'row-reverse',
-                animationDelay: `${i * 0.02}s`,
-              }}
-            >
-              {isAI
-                ? <div className="avatar-ai"><Bot size={16} strokeWidth={1.8} /></div>
-                : <div className="avatar-user">{initials}</div>
-              }
-              <div className={isAI ? 'bubble-ai' : 'bubble-user'} style={{ padding: '14px 18px' }}>
-                <div style={{
-                  fontSize: 11, fontWeight: 600, letterSpacing: '0.04em',
-                  color: 'var(--text-3)', marginBottom: 6, textTransform: 'uppercase',
-                }}>
-                  {isAI ? 'Interviewer' : candidate?.member?.name || 'You'}
-                </div>
-                <div style={{ fontSize: 15, lineHeight: 1.6, color: 'var(--text-1)' }}>
-                  {isAI ? (
-                    isLatestAI
-                      ? <TypewriterText text={msg.content} speed={6} onDone={() => setLastAnimated(i)} />
-                      : <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>{msg.content}</ReactMarkdown>
-                  ) : (
-                    <p style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</p>
-                  )}
+            return (
+              <div key={i} className={`msg-row ${isAI ? 'ai' : 'user'} animate-fade-up`}>
+                {isAI ? (
+                  <div className="avatar-ai">
+                    <Bot size={16} strokeWidth={1.9} />
+                  </div>
+                ) : (
+                  <div className="avatar-user">{initials}</div>
+                )}
+
+                <div className={isAI ? 'bubble-ai' : 'bubble-user'}>
+                  <div className="bubble-meta">
+                    <span className="bubble-author">
+                      {isAI ? 'AI Interviewer' : candidate?.member?.name || 'Candidate'}
+                    </span>
+                    <div className="bubble-actions">
+                      {msg.timestamp && <span className="bubble-time">{formatTime(msg.timestamp)}</span>}
+                      {isAI && (
+                        <button
+                          type="button"
+                          className="bubble-copy-btn"
+                          onClick={() => handleCopyMessage(msg.content, i)}
+                          title="Copy message"
+                          aria-label="Copy message"
+                        >
+                          {copiedIdx === i ? <Check size={12} color="var(--green)" /> : <Copy size={12} />}
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="bubble-content">
+                    {isAI ? (
+                      isLatestAI ? (
+                        <TypewriterText
+                          text={msg.content}
+                          speed={12}
+                          onDone={() => setLastAnimated(i)}
+                        />
+                      ) : (
+                        <ReactMarkdown remarkPlugins={[remarkGfm]} components={MD_COMPONENTS}>
+                          {msg.content}
+                        </ReactMarkdown>
+                      )
+                    ) : (
+                      <p style={{ whiteSpace: 'pre-wrap' }}>{msg.content}</p>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          );
-        })}
+            );
+          })}
 
-        {isLoading && (
-          <div style={{ display: 'flex', gap: 12, alignSelf: 'flex-start' }} className="animate-fade-in">
-            <div className="avatar-ai"><Bot size={16} strokeWidth={1.8} /></div>
-            <div className="bubble-ai" style={{ padding: '14px 18px', display: 'flex', alignItems: 'center', gap: 10 }}>
-              <div className="wave-bars"><span /><span /><span /><span /><span /></div>
-              <span style={{ fontSize: 14, color: 'var(--text-3)' }}>Thinking…</span>
+          {isLoading && (
+            <div className="msg-row ai animate-fade-in">
+              <div className="avatar-ai">
+                <Bot size={16} strokeWidth={1.9} />
+              </div>
+              <div className="bubble-ai" style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+                <div className="wave-bars">
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                  <span />
+                </div>
+                <span style={{ fontSize: 13.5, color: 'var(--text-2)' }}>Evaluating answer…</span>
+              </div>
             </div>
-          </div>
-        )}
-        <div ref={endRef} />
+          )}
+
+          {isComplete && (
+            <div className="completion-banner">
+              <div className="completion-banner-copy">
+                <CheckCircle2 size={22} color="var(--green)" style={{ flexShrink: 0 }} />
+                <div>
+                  <h4>Evaluation Complete</h4>
+                  <p>Your structured strengths, gaps, and next steps report is ready to inspect.</p>
+                </div>
+              </div>
+              <button className="btn-primary" onClick={onShowFeedback}>
+                <Award size={15} /> Open Evaluation Report
+              </button>
+            </div>
+          )}
+
+          <div ref={endRef} />
+        </div>
       </div>
 
-      {!isComplete && currentTopic && hints.length > 0 && (
-        <div className="chat-hints">
-          <div className="pills-strip">
-            {hints.map((hint, idx) => (
-              <div key={idx} className="hint-pill">
-                <Lightbulb size={11} style={{ opacity: 0.5 }} />
-                <span>{hint}</span>
-              </div>
-            ))}
+      <div className="chat-composer-shell">
+        <div className="chat-composer-inner">
+          {!isComplete && currentTopic && hints.length > 0 && (
+            <div className="pills-strip" aria-label="Suggested points to cover">
+              {hints.map((hint, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="hint-pill"
+                  onClick={() => handleHintClick(hint)}
+                  title="Click to insert this angle into your reply"
+                >
+                  <Lightbulb size={11} color="var(--amber)" />
+                  <span>{hint}</span>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <form className="chat-composer" onSubmit={handleSubmit}>
+            <textarea
+              ref={inputRef}
+              className="textarea-input"
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder={
+                isComplete
+                  ? 'Interview complete — open your report above.'
+                  : 'Explain your approach, tools, and tradeoffs…'
+              }
+              disabled={isComplete || isLoading}
+              rows={1}
+              aria-label="Your response"
+            />
+            <button
+              type="submit"
+              className="btn-primary composer-send-btn"
+              disabled={isComplete || isLoading || !input.trim()}
+              aria-label="Send message"
+            >
+              <Send size={15} />
+              <span>Send</span>
+            </button>
+          </form>
+
+          <div className="composer-meta">
+            <span>Enter to send · Shift+Enter for new line</span>
+            {wordCount > 0 && (
+              <span className={`composer-depth ${depthClass}`}>
+                {wordCount} words{depthLabel ? ` · ${depthLabel}` : ''}
+              </span>
+            )}
           </div>
         </div>
-      )}
-
-      <form className="chat-composer" onSubmit={handleSubmit}>
-        <textarea
-          ref={inputRef}
-          className="textarea-input"
-          value={input}
-          onChange={e => setInput(e.target.value)}
-          onKeyDown={handleKeyDown}
-          placeholder={isComplete ? 'Interview complete — view your report.' : 'Type your response…'}
-          disabled={isComplete || isLoading}
-          rows={1}
-          style={{ minHeight: 48, maxHeight: 120, lineHeight: 1.5 }}
-          aria-label="Your response"
-        />
-        <button
-          type="submit"
-          className="btn-primary"
-          disabled={isComplete || isLoading || !input.trim()}
-          style={{ height: 48, padding: '0 20px', flexShrink: 0, borderRadius: 'var(--r-lg)' }}
-          aria-label="Send message"
-        >
-          <Send size={16} />
-        </button>
-      </form>
+      </div>
     </main>
   );
 }

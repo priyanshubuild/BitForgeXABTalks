@@ -1,41 +1,50 @@
 import React from 'react';
-import { Target, CheckCircle, Activity, Clock, XCircle, AlertTriangle, MinusCircle, HelpCircle } from 'lucide-react';
+import {
+  Target,
+  CheckCircle2,
+  Activity,
+  Clock,
+  XCircle,
+  AlertTriangle,
+  MinusCircle,
+  HelpCircle,
+  Flame,
+  X,
+} from 'lucide-react';
 
-function CircularProgress({ value, max, size = 48, stroke = 3 }) {
+function CircularProgress({ value, max, color = 'var(--blue)', size = 50, stroke = 3.5 }) {
   const radius = (size - stroke) / 2;
   const circumference = 2 * Math.PI * radius;
-  const pct = Math.min(value / max, 1);
+  const pct = max > 0 ? Math.min(value / max, 1) : 0;
   const offset = circumference * (1 - pct);
 
   return (
     <svg width={size} height={size} style={{ transform: 'rotate(-90deg)' }} aria-hidden="true">
-      <circle cx={size/2} cy={size/2} r={radius} fill="none" stroke="var(--border)" strokeWidth={stroke} />
+      <circle cx={size / 2} cy={size / 2} r={radius} fill="none" stroke="var(--bg-elevated)" strokeWidth={stroke} />
       <circle
-        cx={size/2} cy={size/2} r={radius} fill="none"
-        stroke="var(--blue)" strokeWidth={stroke}
-        strokeDasharray={circumference} strokeDashoffset={offset}
+        cx={size / 2}
+        cy={size / 2}
+        r={radius}
+        fill="none"
+        stroke={color}
+        strokeWidth={stroke}
+        strokeDasharray={circumference}
+        strokeDashoffset={offset}
         strokeLinecap="round"
-        style={{ transition: 'stroke-dashoffset 0.8s var(--ease-out)' }}
+        style={{ transition: 'stroke-dashoffset 0.7s var(--ease-out)' }}
       />
     </svg>
   );
 }
 
-function StatRing({ value, max, label }) {
+function StatRing({ value, max, label, color }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 6 }}>
-      <div style={{ position: 'relative' }}>
-        <CircularProgress value={value} max={max} />
-        <div style={{
-          position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontSize: 14, fontWeight: 600, color: 'var(--text-1)', fontFamily: 'var(--font-mono)',
-        }}>
-          {value}
-        </div>
+    <div className="ring-item">
+      <div className="ring-wrap">
+        <CircularProgress value={value} max={max} color={color} />
+        <div className="ring-val">{value}</div>
       </div>
-      <span style={{ fontSize: 10, fontWeight: 500, color: 'var(--text-3)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-        {label}
-      </span>
+      <span className="ring-lbl">{label}</span>
     </div>
   );
 }
@@ -50,9 +59,9 @@ function getJudgmentDisplay(judgment) {
   switch (judgment) {
     case 'strong':
     case 'on_topic_strong':
-      return { label: 'Strong', chipClass: 'chip-green', Icon: CheckCircle, color: 'var(--green)' };
+      return { label: 'Strong', chipClass: 'chip-green', Icon: CheckCircle2, color: 'var(--green)' };
     case 'adequate':
-      return { label: 'Adequate', chipClass: 'chip-green', Icon: CheckCircle, color: 'var(--green)' };
+      return { label: 'Adequate', chipClass: 'chip-green', Icon: CheckCircle2, color: 'var(--green)' };
     case 'vague':
     case 'on_topic_vague':
       return { label: 'Needs Depth', chipClass: 'chip-amber', Icon: AlertTriangle, color: 'var(--amber)' };
@@ -72,191 +81,218 @@ function getJudgmentDisplay(judgment) {
 
 function missionStatusLabel(td) {
   if (td.skipped) return { text: 'Skipped in cohort', color: 'var(--red)' };
-  if (td.passed === false) return { text: 'Not passed', color: 'var(--red)' };
-  if ((td.attempts ?? 1) >= 3) return { text: `${td.attempts} attempts`, color: 'var(--amber)' };
+  if (td.passed === false) return { text: 'Not passed in cohort', color: 'var(--red)' };
+  if ((td.attempts ?? 1) >= 3) return { text: `Passed in ${td.attempts} attempts`, color: 'var(--amber)' };
   if (td.attempts === 1) return { text: '1st try pass', color: 'var(--green)' };
   return { text: `Passed (${td.attempts ?? 1}x)`, color: 'var(--text-3)' };
 }
 
-export default function CandidateSidebar({ candidate, targetDays, questionsAsked, daysCovered, topicResults = {}, currentTopicIdx = 0, isComplete = false }) {
+export default function CandidateSidebar({
+  candidate,
+  targetDays,
+  questionsAsked,
+  daysCovered,
+  topicResults = {},
+  currentTopicIdx = 0,
+  isComplete = false,
+  isOpen = false,
+  onClose,
+}) {
   if (!candidate) return null;
-  const { member, missions } = candidate;
-  const initials = member.name.split(' ').map(n => n[0]).join('');
+  const { member, missions, signals } = candidate;
+  const initials = member.name
+    .split(' ')
+    .map((n) => n[0])
+    .join('')
+    .slice(0, 2);
 
   const totalMissions = missions.length;
-  const passedMissions = missions.filter(m => m.passed).length;
-  const firstTryMissions = missions.filter(m => m.passed && (m.attempts ?? 1) === 1).length;
-  const skippedMissions = missions.filter(m => m.skipped).length;
+  const passedMissions = missions.filter((m) => m.passed).length;
+  const firstTryMissions = missions.filter((m) => m.passed && (m.attempts ?? 1) === 1).length;
+  const gapMissions = missions.filter((m) => m.skipped || m.passed === false).length;
 
   const questionsShown = questionsAsked ?? 0;
   const daysShown = daysCovered?.size ?? 0;
+  const daysGoal = Math.max(1, Math.min(targetDays.length || 4, 4));
   const reviewedShown = Object.keys(topicResults).length;
 
-  const qPct = Math.min(100, (questionsShown / 8) * 100);
-  const dPct = Math.min(100, (daysShown / Math.max(1, Math.min(targetDays.length || 4, 4))) * 100);
-
   const resultValues = Object.values(topicResults);
-  const strongCount = resultValues.filter(r => ['strong', 'adequate', 'on_topic_strong'].includes(getResultJudgment(r))).length;
-  const weakCount = resultValues.filter(r => ['vague', 'on_topic_vague'].includes(getResultJudgment(r))).length;
-  const failCount = resultValues.filter(r => ['off_topic', 'wrong', 'skipped', 'too_brief', 'insufficient'].includes(getResultJudgment(r))).length;
+  const strongCount = resultValues.filter((r) =>
+    ['strong', 'adequate', 'on_topic_strong'].includes(getResultJudgment(r))
+  ).length;
+  const weakCount = resultValues.filter((r) =>
+    ['vague', 'on_topic_vague'].includes(getResultJudgment(r))
+  ).length;
+  const failCount = resultValues.filter((r) =>
+    ['off_topic', 'wrong', 'skipped', 'too_brief', 'insufficient'].includes(getResultJudgment(r))
+  ).length;
 
   return (
-    <aside className="sidebar-panel">
-      <div style={{ padding: '20px 20px 22px', borderBottom: '1px solid var(--border)' }}>
-        <div className="section-label" style={{ marginBottom: 14 }}>Profile</div>
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', marginBottom: 20 }}>
-          <div className="avatar-user" style={{ width: 44, height: 44, fontSize: 14 }}>{initials}</div>
-          <div style={{ minWidth: 0 }}>
-            <h3 style={{
-              fontSize: 17, fontWeight: 600, color: 'var(--text-1)',
-              whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-              letterSpacing: '-0.022em',
-            }}>
-              {member.name}
-            </h3>
-            <p style={{ fontSize: 13, color: 'var(--text-2)', marginTop: 2 }}>{member.jobRole}</p>
-            <div style={{ display: 'flex', gap: 8, marginTop: 4, fontSize: 12, color: 'var(--text-3)' }}>
-              <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                <Clock size={10} /> {member.yearsExperience}yr
-              </span>
-              <span style={{ opacity: 0.35 }}>·</span>
-              <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {member.education}
-              </span>
-            </div>
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', justifyContent: 'space-around' }}>
-          <StatRing value={passedMissions} max={totalMissions || 1} label="Passed" />
-          <StatRing value={firstTryMissions} max={totalMissions || 1} label="1st Try" />
-          <StatRing value={skippedMissions} max={totalMissions || 1} label="Skipped" />
-        </div>
-      </div>
-
-      <div style={{ padding: '18px 20px', borderBottom: '1px solid var(--border)' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 16 }}>
-          <Activity size={12} color="var(--text-3)" />
-          <span className="section-label">Live Session</span>
-        </div>
-        {[
-          { label: 'Questions Asked', val: questionsShown, max: 8, pct: qPct },
-          { label: 'Topics Covered', val: daysShown, max: Math.max(1, Math.min(targetDays.length || 4, 4)), pct: dPct },
-          { label: 'Answers Reviewed', val: reviewedShown, max: 8, pct: Math.min(100, (reviewedShown / 8) * 100) },
-        ].map((item, i) => (
-          <div key={i} style={{ marginBottom: i < 2 ? 14 : 0 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, marginBottom: 6 }}>
-              <span style={{ color: 'var(--text-2)' }}>{item.label}</span>
-              <span style={{ fontWeight: 600, color: 'var(--text-1)', fontFamily: 'var(--font-mono)', fontSize: 12 }}>
-                {item.val}/{item.max}
-              </span>
-            </div>
-            <div className="progress-track">
-              <div className="progress-fill" style={{ width: `${item.pct}%`, opacity: item.val >= item.max ? 1 : 0.45 }} />
-            </div>
-          </div>
-        ))}
-      </div>
-
-      <div style={{ padding: '18px 20px', flex: 1 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, marginBottom: 14 }}>
-          <Target size={12} color="var(--text-3)" />
-          <span className="section-label">Topics</span>
-        </div>
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {targetDays.map((td, idx) => {
-            const interviewResult = topicResults[String(td.day)] || topicResults[td.day];
-            const judgmentKey = getResultJudgment(interviewResult);
-            const judgmentInfo = judgmentKey
-              ? getJudgmentDisplay(judgmentKey)
-              : { label: 'Pending', chipClass: 'chip-muted', Icon: HelpCircle, color: 'var(--text-3)' };
-            const isActive = idx === currentTopicIdx && !isComplete;
-            const cohortStatus = missionStatusLabel(td);
-
-            return (
-              <div
-                key={td.day}
-                style={{
-                  padding: '12px 14px', borderRadius: 'var(--r-md)',
-                  border: isActive ? '1px solid var(--blue)' : '1px solid var(--border)',
-                  background: isActive ? 'var(--bg-elevated)' : 'var(--bg-surface)',
-                  boxShadow: isActive ? '0 0 0 1px rgba(59,130,246,0.15)' : 'none',
-                }}
+    <>
+      {isOpen && <div className="sidebar-backdrop" onClick={onClose} aria-hidden="true" />}
+      <aside className={`sidebar-panel ${isOpen ? 'open' : ''}`} aria-label="Candidate details">
+        {/* Profile */}
+        <div className="sidebar-section">
+          <div className="sidebar-section-head">
+            <span className="section-label">Candidate Profile</span>
+            {onClose && (
+              <button
+                type="button"
+                className="icon-btn mobile-sidebar-toggle"
+                onClick={onClose}
+                aria-label="Close panel"
+                style={{ width: 28, height: 28 }}
               >
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                      <span style={{ fontSize: 11, color: 'var(--text-3)', fontFamily: 'var(--font-mono)' }}>Day {td.day}</span>
-                      {isActive && (
-                        <span className="chip chip-blue" style={{ fontSize: 9, padding: '1px 6px' }}>NOW</span>
-                      )}
-                    </div>
-                    <div style={{
-                      fontSize: 14, fontWeight: 500, color: 'var(--text-1)',
-                      whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
-                      letterSpacing: '-0.01em', marginTop: 2,
-                    }}>
-                      {td.title}
-                    </div>
-                    {td.probe_reason && (
-                      <div style={{ fontSize: 11, color: 'var(--text-3)', marginTop: 4, lineHeight: 1.4 }}>
-                        {td.probe_reason}
-                      </div>
-                    )}
-                    {td.module && (
-                      <div style={{ fontSize: 10, color: 'var(--text-3)', marginTop: 2, opacity: 0.8 }}>
-                        {td.module}
-                      </div>
-                    )}
-                  </div>
-                  <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 4, flexShrink: 0 }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                      <judgmentInfo.Icon size={12} color={judgmentInfo.color} />
-                      <span className={`chip ${judgmentInfo.chipClass}`} style={{ fontSize: 10, padding: '2px 8px' }}>
-                        {interviewResult?.verdict_label || judgmentInfo.label}
-                      </span>
-                    </div>
-                    <span style={{ fontSize: 10, color: cohortStatus.color }}>{cohortStatus.text}</span>
-                  </div>
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="sidebar-profile-row">
+            <div className="avatar-user" style={{ width: 42, height: 42, fontSize: 13 }}>
+              {initials}
+            </div>
+            <div className="sidebar-profile-info">
+              <h3>{member.name}</h3>
+              <p className="sidebar-profile-role">{member.jobRole}</p>
+              <div className="sidebar-profile-meta">
+                <span>
+                  <Clock size={10} /> {member.yearsExperience} yr
+                </span>
+                <span style={{ opacity: 0.4 }}>·</span>
+                <span style={{ color: 'var(--amber)' }}>
+                  <Flame size={10} /> {signals?.commitDays ?? 0}d
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="rings-row">
+            <StatRing value={passedMissions} max={totalMissions || 1} label="Passed" color="var(--green)" />
+            <StatRing value={firstTryMissions} max={totalMissions || 1} label="1st Try" color="var(--blue-bright)" />
+            <StatRing value={gapMissions} max={totalMissions || 1} label="Gaps" color={gapMissions > 0 ? 'var(--amber)' : 'var(--text-3)'} />
+          </div>
+        </div>
+
+        {/* Live Session */}
+        <div className="sidebar-section">
+          <div className="sidebar-section-head">
+            <span className="sidebar-section-title">
+              <Activity size={12} color="var(--blue-bright)" />
+              <span className="section-label">Session Progress</span>
+            </span>
+            <span className="mono" style={{ color: 'var(--text-3)', fontSize: 11 }}>
+              {isComplete ? 'Done' : 'Active'}
+            </span>
+          </div>
+
+          {[
+            { label: 'Questions Asked', val: questionsShown, max: 8 },
+            { label: 'Days Verified', val: daysShown, max: daysGoal },
+            { label: 'Topics Graded', val: reviewedShown, max: Math.max(1, targetDays.length || 4) },
+          ].map((item) => {
+            const pct = Math.min(100, (item.val / item.max) * 100);
+            const done = item.val >= item.max;
+            return (
+              <div key={item.label} className="metric-row">
+                <div className="metric-row-head">
+                  <span>{item.label}</span>
+                  <span className="metric-row-val" style={{ color: done ? 'var(--green)' : 'var(--text-1)' }}>
+                    {item.val}/{item.max}
+                  </span>
                 </div>
-                {interviewResult?.reasoning && (
-                  <div style={{
-                    fontSize: 11, color: 'var(--text-3)', marginTop: 8, lineHeight: 1.45,
-                    borderTop: '1px solid var(--border)', paddingTop: 8,
-                  }}>
-                    {interviewResult.reasoning}
-                  </div>
-                )}
+                <div className="progress-track">
+                  <div className={`progress-fill ${done ? 'green' : ''}`} style={{ width: `${pct}%` }} />
+                </div>
               </div>
             );
           })}
         </div>
-      </div>
 
-      {resultValues.length > 0 && (
-        <div style={{ padding: '16px 20px', borderTop: '1px solid var(--border)' }}>
-          <span className="section-label" style={{ display: 'block', marginBottom: 10 }}>Score</span>
-          <div style={{ display: 'flex', gap: 16, fontSize: 13, color: 'var(--text-2)' }}>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ width: 7, height: 7, borderRadius: 2, background: 'var(--green)', display: 'inline-block' }} />
-              {strongCount}
+        {/* Topics Agenda */}
+        <div className="sidebar-section-grow">
+          <div className="sidebar-section-head">
+            <span className="sidebar-section-title">
+              <Target size={12} color="var(--blue-bright)" />
+              <span className="section-label">Interview Agenda</span>
             </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ width: 7, height: 7, borderRadius: 2, background: 'var(--amber)', display: 'inline-block' }} />
-              {weakCount}
-            </span>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <span style={{ width: 7, height: 7, borderRadius: 2, background: 'var(--red)', display: 'inline-block' }} />
-              {failCount}
+            <span className="chip chip-muted" style={{ padding: '2px 8px', fontSize: 10.5 }}>
+              {targetDays.length} topics
             </span>
           </div>
-          <div style={{ display: 'flex', height: 4, borderRadius: 2, overflow: 'hidden', marginTop: 10, gap: 2 }}>
-            {strongCount > 0 && <div style={{ flex: strongCount, background: 'var(--green)', borderRadius: 2 }} />}
-            {weakCount > 0 && <div style={{ flex: weakCount, background: 'var(--amber)', borderRadius: 2 }} />}
-            {failCount > 0 && <div style={{ flex: failCount, background: 'var(--red)', borderRadius: 2 }} />}
+
+          <div className="topic-list">
+            {targetDays.map((td, idx) => {
+              const interviewResult = topicResults[String(td.day)] || topicResults[td.day];
+              const judgmentKey = getResultJudgment(interviewResult);
+              const judgmentInfo = getJudgmentDisplay(judgmentKey);
+              const isActive = idx === currentTopicIdx && !isComplete;
+              const cohortStatus = missionStatusLabel(td);
+
+              return (
+                <div key={td.day} className={`topic-card ${isActive ? 'active' : ''}`}>
+                  <div className="topic-card-top">
+                    <span className="topic-day">
+                      {isActive && <span className="status-dot loading" style={{ width: 6, height: 6 }} />}
+                      Day {td.day}
+                    </span>
+                    <span className={`chip ${judgmentInfo.chipClass}`} style={{ fontSize: 10, padding: '2px 8px' }}>
+                      <judgmentInfo.Icon size={10} />
+                      {interviewResult?.verdict_label || judgmentInfo.label}
+                    </span>
+                  </div>
+
+                  <div className="topic-title">{td.title}</div>
+
+                  {td.probe_reason && <div className="topic-reason">{td.probe_reason}</div>}
+
+                  <span className="topic-cohort-status" style={{ color: cohortStatus.color }}>
+                    {cohortStatus.text}
+                  </span>
+
+                  {interviewResult?.reasoning && (
+                    <div className="topic-reasoning">{interviewResult.reasoning}</div>
+                  )}
+                </div>
+              );
+            })}
           </div>
         </div>
-      )}
-    </aside>
+
+        {/* Score Breakdown */}
+        {resultValues.length > 0 && (
+          <div className="score-summary">
+            <span className="section-label" style={{ display: 'block', marginBottom: 10 }}>
+              Live Verdict Mix
+            </span>
+            <div className="score-legend">
+              <div className="score-legend-item">
+                <span className="score-legend-val">
+                  <span className="score-dot green" /> {strongCount}
+                </span>
+                <span className="score-legend-lbl">Strong</span>
+              </div>
+              <div className="score-legend-item">
+                <span className="score-legend-val">
+                  <span className="score-dot amber" /> {weakCount}
+                </span>
+                <span className="score-legend-lbl">Depth</span>
+              </div>
+              <div className="score-legend-item">
+                <span className="score-legend-val">
+                  <span className="score-dot red" /> {failCount}
+                </span>
+                <span className="score-legend-lbl">Gap</span>
+              </div>
+            </div>
+            <div className="score-bar">
+              {strongCount > 0 && <div style={{ flex: strongCount, background: 'var(--green)' }} />}
+              {weakCount > 0 && <div style={{ flex: weakCount, background: 'var(--amber)' }} />}
+              {failCount > 0 && <div style={{ flex: failCount, background: 'var(--red)' }} />}
+            </div>
+          </div>
+        )}
+      </aside>
+    </>
   );
 }
