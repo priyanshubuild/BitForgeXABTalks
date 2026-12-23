@@ -1,16 +1,80 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState, useMemo } from 'react';
 import confetti from 'canvas-confetti';
-import { CheckCircle2, AlertTriangle, ArrowRight, Copy, RefreshCw, X } from 'lucide-react';
+import {
+  CheckCircle2,
+  AlertTriangle,
+  ArrowRight,
+  Copy,
+  RefreshCw,
+  X,
+  Download,
+  Check,
+  XCircle,
+} from 'lucide-react';
 
-export default function FeedbackModal({ feedback, candidate, onRestart, onClose }) {
+function getJudgmentKey(result) {
+  if (!result) return '';
+  return typeof result === 'string' ? result : result.judgment || '';
+}
+
+export default function FeedbackModal({
+  feedback,
+  candidate,
+  topicResults = {},
+  targetDays = [],
+  questionsAsked = 0,
+  daysCovered,
+  onRestart,
+  onClose,
+}) {
   const [toast, setToast] = useState('');
 
+  const stats = useMemo(() => {
+    const entries = Object.values(topicResults);
+    const strong = entries.filter((r) =>
+      ['strong', 'adequate', 'on_topic_strong'].includes(getJudgmentKey(r))
+    ).length;
+    const depth = entries.filter((r) =>
+      ['vague', 'on_topic_vague'].includes(getJudgmentKey(r))
+    ).length;
+    const gaps = entries.filter((r) =>
+      ['off_topic', 'wrong', 'skipped', 'too_brief', 'insufficient'].includes(getJudgmentKey(r))
+    ).length;
+    return {
+      strong,
+      depth,
+      gaps,
+      days: daysCovered?.size ?? entries.length,
+    };
+  }, [topicResults, daysCovered]);
+
   useEffect(() => {
-    try {
-      confetti({ particleCount: 50, spread: 70, origin: { y: 0.6 }, colors: ['#0071e3', '#ffffff', '#a1a1a6'] });
-      setTimeout(() => confetti({ particleCount: 25, spread: 100, origin: { y: 0.5 }, colors: ['#0071e3', '#d1d1d6'] }), 300);
-    } catch { /* noop */ }
-  }, []);
+    if (stats.strong > 0 && stats.strong >= stats.gaps) {
+      try {
+        confetti({
+          particleCount: 55,
+          spread: 72,
+          origin: { y: 0.6 },
+          colors: ['#3b82f6', '#6366f1', '#34d399', '#ffffff'],
+        });
+      } catch {
+        /* noop */
+      }
+    }
+  }, [stats.strong, stats.gaps]);
+
+  useEffect(() => {
+    const onKey = (e) => {
+      if (e.key === 'Escape') onClose?.();
+    };
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [onClose]);
 
   useEffect(() => {
     if (!toast) return;
@@ -20,11 +84,11 @@ export default function FeedbackModal({ feedback, candidate, onRestart, onClose 
 
   if (!feedback) return null;
 
-  const copyMarkdown = async () => {
-    const md = `# Interview Evaluation — ${candidate?.member?.name}
+  const buildMarkdown = () => `# Interview Evaluation — ${candidate?.member?.name}
 **Role:** ${candidate?.member?.jobRole}
 **Experience:** ${candidate?.member?.yearsExperience} years
 **Education:** ${candidate?.member?.education}
+**Questions Asked:** ${questionsAsked} · **Days Verified:** ${stats.days}
 
 ---
 
@@ -32,70 +96,78 @@ export default function FeedbackModal({ feedback, candidate, onRestart, onClose 
 ${feedback.summary}
 
 ## Strengths
-${(feedback.strengths || []).map(s => `- ${s}`).join('\n')}
+${(feedback.strengths || []).map((s) => `- ${s}`).join('\n')}
 
 ## Areas for Growth
-${(feedback.gaps || []).map(g => `- ${g}`).join('\n')}
+${(feedback.gaps || []).map((g) => `- ${g}`).join('\n')}
 
 ## Next Steps
-${(feedback.next || []).map(n => `- ${n}`).join('\n')}
+${(feedback.next || []).map((n) => `- ${n}`).join('\n')}
 `;
+
+  const copyMarkdown = async () => {
     try {
-      await navigator.clipboard.writeText(md);
-      setToast('Report copied to clipboard');
+      await navigator.clipboard.writeText(buildMarkdown());
+      setToast('Report copied as Markdown');
     } catch {
       setToast('Could not copy — please try again');
     }
   };
 
+  const downloadMarkdown = () => {
+    try {
+      const slug = (candidate?.member?.name || 'candidate').toLowerCase().replace(/\s+/g, '-');
+      const blob = new Blob([buildMarkdown()], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `interview-report-${slug}.md`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      setToast('Downloaded Markdown report');
+    } catch {
+      setToast('Download failed');
+    }
+  };
+
   const Section = ({ icon: Icon, title, color, items }) => (
-    <div style={{
-      padding: '20px 22px', borderRadius: 'var(--r-lg)',
-      border: '1px solid var(--border)', background: 'var(--bg-surface)',
-    }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-        <Icon size={15} color={color} strokeWidth={1.8} />
-        <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--text-1)', letterSpacing: '-0.01em' }}>{title}</span>
-        <span style={{ marginLeft: 'auto', fontSize: 12, color: 'var(--text-3)', fontFamily: 'var(--font-mono)' }}>
-          {items.length}
-        </span>
+    <div className="feedback-section-card">
+      <div className="feedback-section-head">
+        <Icon size={15} color={color} strokeWidth={2} />
+        <span className="title">{title}</span>
+        <span className="count">{items.length}</span>
       </div>
-      <ul style={{ display: 'flex', flexDirection: 'column', gap: 10, paddingLeft: 4, listStyle: 'none' }}>
+      <ul className="feedback-list">
         {items.map((item, i) => (
-          <li key={i} style={{
-            display: 'flex', alignItems: 'flex-start', gap: 12,
-            fontSize: 15, color: 'var(--text-2)', lineHeight: 1.55,
-          }}>
-            <span style={{ width: 5, height: 5, borderRadius: '50%', background: color, flexShrink: 0, marginTop: 9, opacity: 0.6 }} />
-            {item}
+          <li key={i}>
+            <span className="feedback-list-dot" style={{ background: color }} />
+            <span>{item}</span>
           </li>
         ))}
       </ul>
     </div>
   );
 
+  const testedTopics = targetDays.filter(
+    (td) => topicResults[String(td.day)] || topicResults[td.day]
+  );
+
   return (
     <>
-      <div className="modal-overlay feedback-overlay" onClick={onClose} role="presentation">
+      <div className="modal-overlay" onClick={onClose} role="presentation">
         <div
-          className="modal-box glass-heavy feedback-box"
-          onClick={e => e.stopPropagation()}
+          className="modal-box glass-heavy"
+          onClick={(e) => e.stopPropagation()}
           role="dialog"
           aria-labelledby="feedback-title"
           aria-modal="true"
         >
-          <div className="feedback-header" style={{
-            padding: '22px 28px', borderBottom: '1px solid var(--border)',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-          }}>
+          <div className="feedback-header">
             <div>
-              <h2 id="feedback-title" style={{
-                fontFamily: 'var(--font-display)', fontSize: 22, fontWeight: 600,
-                color: 'var(--text-1)', letterSpacing: '-0.022em',
-              }}>
-                Evaluation Report
-              </h2>
-              <p style={{ fontSize: 14, color: 'var(--text-3)', marginTop: 4 }}>
+              <h2 id="feedback-title">Evaluation Report</h2>
+              <p>
                 {candidate?.member?.name} · {candidate?.member?.jobRole}
               </p>
             </div>
@@ -104,34 +176,82 @@ ${(feedback.next || []).map(n => `- ${n}`).join('\n')}
             </button>
           </div>
 
-          <div className="feedback-body" style={{
-            flex: 1, overflowY: 'auto', padding: '22px 28px',
-            display: 'flex', flexDirection: 'column', gap: 16,
-          }}>
-            <div style={{
-              padding: '20px 22px', borderRadius: 'var(--r-lg)',
-              border: '1px solid var(--border)', background: 'var(--bg-surface)',
-              borderLeft: '3px solid var(--blue)',
-            }}>
-              <p className="section-label" style={{ marginBottom: 8 }}>Summary</p>
-              <p style={{ fontSize: 17, lineHeight: 1.55, color: 'var(--text-1)' }}>{feedback.summary}</p>
+          <div className="feedback-body">
+            <div className="feedback-scorecard">
+              <div className="feedback-metric">
+                <div className="feedback-metric-val green">{stats.strong}</div>
+                <div className="feedback-metric-lbl">Strong / Adequate</div>
+              </div>
+              <div className="feedback-metric">
+                <div className="feedback-metric-val amber">{stats.depth}</div>
+                <div className="feedback-metric-lbl">Needs Depth</div>
+              </div>
+              <div className="feedback-metric">
+                <div className="feedback-metric-val red">{stats.gaps}</div>
+                <div className="feedback-metric-lbl">Gap / Off-Topic</div>
+              </div>
+              <div className="feedback-metric">
+                <div className="feedback-metric-val">{stats.days}</div>
+                <div className="feedback-metric-lbl">Days Verified</div>
+              </div>
             </div>
+
+            <div className="feedback-summary-card">
+              <p className="section-label">Executive Summary</p>
+              <p>{feedback.summary}</p>
+            </div>
+
+            {testedTopics.length > 0 && (
+              <div className="feedback-topic-strip">
+                {testedTopics.map((td) => {
+                  const res = topicResults[String(td.day)] || topicResults[td.day];
+                  const key = getJudgmentKey(res);
+                  const isGood = ['strong', 'adequate', 'on_topic_strong'].includes(key);
+                  const isWarn = ['vague', 'on_topic_vague'].includes(key);
+                  const Icon = isGood ? CheckCircle2 : isWarn ? AlertTriangle : XCircle;
+                  const cls = isGood ? 'chip-green' : isWarn ? 'chip-amber' : 'chip-red';
+                  return (
+                    <span key={td.day} className={`chip ${cls}`}>
+                      <Icon size={11} />
+                      Day {td.day}: {res?.verdict_label || key.replace(/_/g, ' ')}
+                    </span>
+                  );
+                })}
+              </div>
+            )}
 
             <div className="feedback-grid">
-              <Section icon={CheckCircle2} title="Strengths" color="var(--green)" items={feedback.strengths || []} />
-              <Section icon={AlertTriangle} title="Gaps" color="var(--amber)" items={feedback.gaps || []} />
+              <Section
+                icon={CheckCircle2}
+                title="Strengths"
+                color="var(--green)"
+                items={feedback.strengths || []}
+              />
+              <Section
+                icon={AlertTriangle}
+                title="Areas for Growth"
+                color="var(--amber)"
+                items={feedback.gaps || []}
+              />
             </div>
 
-            <Section icon={ArrowRight} title="Next Steps" color="var(--blue)" items={feedback.next || []} />
+            <Section
+              icon={ArrowRight}
+              title="Recommended Next Steps"
+              color="var(--blue-bright)"
+              items={feedback.next || []}
+            />
           </div>
 
-          <div className="feedback-footer" style={{
-            padding: '16px 28px', borderTop: '1px solid var(--border)',
-            display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0,
-          }}>
-            <button className="btn-ghost" onClick={copyMarkdown}>
-              <Copy size={14} /> Copy Report
-            </button>
+          <div className="feedback-footer">
+            <div className="feedback-footer-actions">
+              <button className="btn-ghost" onClick={copyMarkdown}>
+                <Copy size={14} /> Copy Markdown
+              </button>
+              <button className="btn-ghost" onClick={downloadMarkdown}>
+                <Download size={14} /> Download .md
+              </button>
+            </div>
             <button className="btn-primary" onClick={onRestart}>
               <RefreshCw size={14} /> New Interview
             </button>
@@ -139,7 +259,12 @@ ${(feedback.next || []).map(n => `- ${n}`).join('\n')}
         </div>
       </div>
 
-      {toast && <div className="toast" role="status">{toast}</div>}
+      {toast && (
+        <div className="toast" role="status">
+          <Check size={14} color="var(--green)" />
+          {toast}
+        </div>
+      )}
     </>
   );
 }

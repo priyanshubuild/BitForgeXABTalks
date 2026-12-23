@@ -99,7 +99,8 @@ def call_llm(system_prompt: str, messages: List[Dict[str, str]]) -> Dict[str, An
                         time.sleep(2)
                         continue
                     break
-        groq_key = get_groq_client()
+
+    groq_key = get_groq_client()
     if groq_key:
         try:
             raw = _call_groq(groq_key, GROQ_MODEL, system_prompt, messages, 1400, 0.75)
@@ -138,7 +139,18 @@ def call_llm_for_evaluation(system_prompt: str, messages: List[Dict[str, str]]) 
                     continue
                 break
 
-    print("[Evaluator] Gemini is unavailable -- local heuristic will be used instead.")
+    groq_key = get_groq_client()
+    if groq_key:
+        try:
+            raw = _call_groq(groq_key, GROQ_MODEL, system_prompt, messages, 600, 0.3)
+            parsed = parse_llm_json(raw)
+            if isinstance(parsed, dict):
+                return parsed
+            print("Groq returned invalid evaluation JSON; using local heuristic.")
+        except Exception as e:
+            print(f"Groq eval exception: {e}")
+
+    print("[Evaluator] No live LLM available -- local heuristic will be used instead.")
     return None
 
 

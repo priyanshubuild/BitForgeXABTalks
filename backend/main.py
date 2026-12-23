@@ -63,13 +63,16 @@ class InterviewResponse(BaseModel):
 def health_check():
     active = list_sessions()
     gemini_configured = bool(os.getenv("GEMINI_API_KEY"))
+    groq_configured = bool(os.getenv("GROQ_API_KEY"))
     breeth_configured = bool(os.getenv("BREETH_API_KEY"))
     return {
         "status": "ok",
         "service": "AI Interview Agent Backend",
         "version": "1.0.0",
         "active_sessions": len(active),
-        "ai_enabled": gemini_configured,
+        "ai_enabled": gemini_configured or groq_configured,
+        "gemini_enabled": gemini_configured,
+        "groq_enabled": groq_configured,
         "memory_enabled": breeth_configured,
     }
 
